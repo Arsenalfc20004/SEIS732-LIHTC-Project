@@ -1,5 +1,11 @@
 **Execution status: Raw verification, Curated build, and both acceptance checks completed.** I ran SQL 02, SQL 03, and SQL 04 in BigQuery. Both acceptance checks returned PASS. The observations below are transcribed from my result; the archive checksum was reported separately. Serving and the formal rerun, changed-input, and history demonstrations remain for P3.
 
+## P3 completion and repository update
+
+P3 Parts 1–3 are complete. My independent Serving check returned six PASS results, and the demonstration returned 31 PASS results. The tables in the P3 sections below record the expected and observed values from my BigQuery outputs, reported December 2, 2026. This reporting date is separate from the actual job timestamps retained in the cloud audit tables.
+
+**Reproducible execution order:** approved input and existing Raw → P2 SQL 02 → SQL 03 → SQL 04 → P3 SQL 05 → SQL 06 → SQL 07. Use project `lucky-seis-732` and job location **US**. SQL 07 runs the saved P2 path to establish its production baseline and again for the same-input comparison. Its changed-input phase uses a separate test copy and reruns only the downstream steps after the update.
+
 ## 1. Establish the input and run ingestion
 
 My intended user is a Minnesota Housing program analyst reviewing historical LIHTC activity. My primary question is: **Which Minnesota cities have the most reported LIHTC project records and reported low-income units for projects placed in service from 1987 through 2024?**
@@ -105,14 +111,150 @@ The prerequisites are approved course resources, access to the named source and 
 | 2 | Reuse Raw and run [02_ingest.sql](../sql/02_ingest.sql) | Active code reads Raw and makes only a temporary schema-check table. The separate optional recovery block replaces Raw if deliberately enabled | `P2_RAW_VERIFICATION` counts, schema result, and UTC time. Stop if the schema or expected input differs |
 | 3 | Verify the recorded input and prefilled checksum in [03_curate.sql](../sql/03_curate.sql), then run the whole script; `v_source_confirmed = TRUE` records the declaration used for this build | Creates absent Curated tables; inserts missing city/year/release members; replaces facts only for the selected release within a transaction; updates that release's last-build time | `P2_CURATED_BUILD` counts, release key, and build time. Stop on a failed assertion or job |
 | 4 | Run [04_acceptance.sql](../sql/04_acceptance.sql) | Reads permanent objects and creates temporary check tables | Both acceptance rows, their metrics, and the `field_trace` values; resolve REVIEW results and save the recheck |
-| 5 | Complete this note, add the P2 README link, and commit | Repository files only | Commit URL containing the code and actual summarized results |
+| 5 | Run [05_serve.sql](../sql/05_serve.sql) | Creates/replaces the city/year Serving view for the pinned release | The city ranking preview; this is reported activity, not unique physical homes |
+| 6 | Run [06_serving_check.sql](../sql/06_serving_check.sql) | Reads Raw and Serving; makes only temporary check tables | Expected and observed values and all six PASS/REVIEW results |
+| 7 | Run [07_p3_demonstration.sql](../sql/07_p3_demonstration.sql) as one whole script | Reruns the full saved P2 path on production; creates test copies and routines in HUD_LIHTC_P3_TEST; changes and restores one test value | Final compact result grid, plus p3_runs, p3_checks, and p3_stage_results in the test dataset |
+| 8 | Save the actual P3 results in this same note and commit | Repository files only | This note now contains the observed results; retain the commit URL with the linked code | 
 
-Each script must run as a whole because its temporary tables and variables are used by later statements. `04_acceptance.sql` selects the only registered release for this input URI; if more than one exists later, I must set an explicit release key. I will save these P2 result summaries before replacing Raw or testing another input. Earlier Curated releases are retained. P3 will provide the formal same-input rerun and changed-input evidence; repeatable code alone is not that demonstration.
+Each script must run as a whole because its temporary tables and variables are used by later statements. `04_acceptance.sql` selects the only registered release for this input URI; if more than one exists later, I must set an explicit release key. These P2 result summaries have been retained alongside the later tests. Earlier Curated releases are retained. The P3 sections below now provide the observed same-input, changed-input, and restoration evidence; repeatable code alone would not establish those results.
 
-The recorded sequence is SQL 02 → SQL 03 → SQL 04. The result timestamps follow that order, and each named result set is recorded above. SQL 02 reused Raw, SQL 03 built the release-specific Curated facts and dimensions, and SQL 04 returned the two acceptance results. The saved configuration includes the reported archive checksum and the source-confirmation flag used for the successful build. The earlier local parsing and fictional-case checks were preparation; my BigQuery screenshots provide the actual P2 execution evidence.
+**Run-instruction check.** The recorded sequence is SQL 02 → SQL 03 → SQL 04. The result timestamps follow that order, and each named result set is recorded above. SQL 02 reused Raw, SQL 03 built the release-specific Curated facts and dimensions, and SQL 04 returned the two acceptance results. The saved configuration includes the reported archive checksum and the source-confirmation flag used for the successful build. The earlier local parsing and fictional-case checks were preparation; my BigQuery screenshots provide the actual P2 execution evidence.
 
 **Main limitation.** A HUD project record does not reliably distinguish unique physical units across repeated financing. My city comparisons will describe reported activity, with unit eligibility and coverage visible.
 
-**First P3 step.** Build `lucky-seis-732.HUD_LIHTC.serving_city_year_activity` from the accepted Curated objects, selecting one release and valid service years. Then reconcile its counts and unit measures, demonstrate same-input and changed-input behavior, and test the release-history case from P1.
+**P3 execution now completed.** The P3 sections below record the six independent check results and 31 final demonstration results. No correction was needed after these PASS results.
 
-**AI/tool accountability.** I used ChatGPT to help adapt the P1 design into SQL, organize this note, and review the rules. I remain responsible for the source declaration, interpretation, and code.
+**AI/tool accountability.** I used ChatGPT to help adapt the P1 design into SQL, organize this note, and review the rules.
+
+
+## P3 Part 1. Build a Serving output
+
+**User and question.** My intended user is a Minnesota Housing program analyst reviewing historical LIHTC activity. The main question is which reported Minnesota cities have the most project records and reported low-income units for projects placed in service from 1987 through 2024.
+
+**Serving output:** `lucky-seis-732.HUD_LIHTC.serving_city_year_activity`, defined in [SQL 05](../sql/05_serve.sql). One row represents one selected source release, one reported Minnesota city, and one valid service year. The key is `(release_key, city_key, service_year)`. SQL 05 also rolls these rows up by city and ranks cities by project records and reported low-income units to answer the primary question.
+
+The view joins the accepted fact to the city and service-year dimensions and selects the pinned P2 release. A view suits this small output because it reflects Curated without maintaining a separately refreshed summary table. Build timestamps are outside its audience fields, so a changed `dim_release.last_built_at` does not create a false difference in Serving.
+
+The implemented output reconciles to **1,143 reported project records**, **1,141 unit-eligible records**, **2 unit-excluded records**, **65,326 reported low-income units**, and **70,794 reported total units**. The two unit-excluded records still contribute to project counts. The one unknown/outside-year record remains in the 1,144-row Curated fact and is outside Serving's 1987–2024 window.
+
+These are reported project-activity measures. Repeated financing can involve the same physical housing, so the sums do not establish unique new homes, current affordable housing stock, vacancies, or current housing need.
+
+## P3 Part 2. Check one number and extend the field trace
+
+[SQL 06](../sql/06_serving_check.sql) independently calculates expected values from Raw. It parses `yr_pis`, `n_units`, and `li_units`, applies the same stated Minnesota/year/eligibility policy, and groups by reported city and service year. It does not use Curated's eligibility flag to calculate its expectations.
+
+My important number is Serving `reported_low_income_units`. The independently calculated Raw total and Serving total were both **65,326**. The additional project, coverage, total-unit, and group checks also passed:
+
+| Check | Expected from Raw | Observed in Serving | Result |
+| --- | ---: | ---: | --- |
+| Reported low-income units | 65,326 | 65,326 | PASS |
+| Reported project records | 1,143 | 1,143 | PASS |
+| Reported total units | 70,794 | 70,794 | PASS |
+| Unit-eligible records | 1,141 | 1,141 | PASS |
+| Unit-excluded records | 2 | 2 | PASS |
+| City/year group mismatches | 0 | 0 | PASS |
+
+The same six baseline values appeared in the production-baseline portion of SQL 07's final grid. I have recorded them once here rather than repeating that table.
+
+The comparison checks that the reporting scope, field rules, and aggregation reached Serving correctly. Checking each city/year group also protects against offsetting errors that could leave a statewide sum unchanged. No unexpected difference was found, so no correction was needed. Passing these checks does not independently verify the accuracy of HUD's source reports.
+
+**Field trace through Serving:**
+
+| Step | Field or implemented rule |
+| --- | --- |
+| Source and Raw | Workbook `li_units` is retained in `projects.li_units` as STRING |
+| Parse | `SAFE_CAST(NULLIF(TRIM(li_units), '') AS NUMERIC)` |
+| Eligibility | Parsed total units must be positive; parsed low-income units must be nonnegative and no greater than total units |
+| Curated | Eligible values populate `fact_project_activity.reported_low_income_units`; both unit measures are NULL for ineligible records |
+| Serving | `SUM(f.reported_low_income_units) AS reported_low_income_units`, grouped by release/city/year |
+| Observed reconciliation | Raw expectation 65,326 = Serving observation 65,326 |
+
+A genuine eligible zero remains zero. A group with no eligible unit records keeps a NULL unit sum rather than being displayed as zero. Project counting uses `SUM(f.project_record_count)` separately from unit eligibility.
+
+## P3 Part 3. Rerun, change one number, and trace it
+
+### Full same-input rerun
+
+[SQL 07](../sql/07_p3_demonstration.sql) reused the P2 verification, curation, and acceptance path together with the new Serving and reconciliation steps. The helper established a production baseline, reran the full path with the same input, and compared the final Serving rows and values.
+
+The observed number of differing row-value groups was **0**, matching the expectation of zero. This comparison checks full row values and duplicate multiplicities; it does not depend on row order. The original ingestion path reuses the already-loaded Raw input, so this full rerun includes its verification rather than an unnecessary CSV reload.
+
+The helper's reused P2 rules remain unchanged. Its orchestration adjustments are reusable temporary tables, an explicit release selection for acceptance, rollback/rethrow around the existing curation transaction, and test-specific destinations and provenance labels.
+
+### Change in the test input
+
+I used `lucky-seis-732.HUD_LIHTC_P3_TEST.projects` as the test input. Downstream test SQL reads that copy and writes its own dimensions, fact, and Serving view in the same test dataset. The original Raw table was not updated.
+
+The selected source `li_units` value was **24**. I used `UPDATE` to reduce it to **23**, then reran the downstream test path without reloading the input copy. The chosen record had a valid service year and at least one eligible low-income unit, so decreasing the value by one preserved eligibility.
+
+Exactly **one Curated fact row** and **one Serving city/year row** changed. The fact value fell from 24 to 23. The affected city/year sum fell from 100 to 99, and the statewide reported low-income-unit sum fell from 65,326 to 65,325. The statewide project count remained 1,143.
+
+The selected record and its city/year identity are retained by run in the cloud control and stage-result tables. This note records the compact measure trace rather than copying the source record.
+
+### Restore the original value
+
+I used `UPDATE` to restore the original source STRING, then reran the same downstream steps. The source and fact values returned to 24, the city/year sum returned to 100, and the statewide unit sum returned to 65,326.
+
+| Measure | Test baseline | Changed input | Restored input |
+| --- | ---: | ---: | ---: |
+| Source `li_units` | 24 | 23 | 24 |
+| Curated `reported_low_income_units` for the selected fact | 24 | 23 | 24 |
+| Serving `reported_low_income_units` for the affected city/year | 100 | 99 | 100 |
+| Statewide `reported_low_income_units` | 65,326 | 65,325 | 65,326 |
+| Statewide `reported_project_records` | 1,143 | 1,143 | 1,143 |
+
+Each of the 15 before/changed/restored values above matched its expected value and returned PASS in the final grid. This demonstrates how the source field affects the fact and the audience aggregate while leaving project counting intact.
+
+The comparisons below also matched their expectations:
+
+| Comparison | Expected | Observed | Result |
+| --- | ---: | ---: | --- |
+| Same-input Serving differences | 0 | 0 | PASS |
+| Test baseline versus production Serving differences | 0 | 0 | PASS |
+| Changed Curated fact rows | 1 | 1 | PASS |
+| Changed Serving city/year rows | 1 | 1 | PASS |
+| Restored input differences | 0 | 0 | PASS |
+| Restored fact differences | 0 | 0 | PASS |
+| Restored Serving differences | 0 | 0 | PASS |
+| Original production Raw differences after the test | 0 | 0 | PASS |
+| Production selected-release fact differences after the test | 0 | 0 | PASS |
+| Production Serving differences after the test | 0 | 0 | PASS |
+
+The six baseline results in Part 2, the 15 trace values, and these ten comparisons account for all **31 PASS results** in SQL 07's final grid. Restoring the input reproduced the baseline fact and Serving values. The test phase left production Raw, the selected-release fact, and Serving values unchanged.
+
+This was a synthetic one-value processing test in an isolated copy. It was not a newly verified HUD release, a real-world unit change, or a completed release-history demonstration. The seed release key remains identifiable within that separate test scope.
+
+### Reproducibility and saved evidence
+
+The run order in Section 4 now includes [SQL 05](../sql/05_serve.sql), [SQL 06](../sql/06_serving_check.sql), and [SQL 07](../sql/07_p3_demonstration.sql). SQL 07 contains the source-copy step, test `UPDATE`, downstream reruns, restoration `UPDATE`, and exact comparisons.
+
+The helper preserved the following cloud audit records:
+
+| Object in `lucky-seis-732.HUD_LIHTC_P3_TEST` | Evidence retained |
+| --- | --- |
+| `p3_runs` | Run ID, actual start/end times, run state, and error field |
+| `p3_checks` | Expected and observed check values by run and stage |
+| `p3_stage_results` | Source, Curated, city/year, and statewide values before, during, and after the test |
+| `p3_test_cases` | Selected source ID, affected city/year, and the exact original value needed for restoration |
+
+The pasted grids supplied the observed values transcribed above. They did not include job IDs or execution timestamps.
+
+This read-only query retrieves the most recent run's complete checks without repeating the test:
+
+```sql
+SELECT stage, check_name, expected, observed, result
+FROM `lucky-seis-732.HUD_LIHTC_P3_TEST.p3_checks`
+WHERE run_id = (
+  SELECT run_id
+  FROM `lucky-seis-732.HUD_LIHTC_P3_TEST.p3_runs`
+  ORDER BY started_at DESC
+  LIMIT 1
+)
+ORDER BY stage, check_name;
+```
+
+If reproducing the work, run one helper at a time because its working snapshots use fixed names. A later run replaces those snapshots and appends a new run's compact audit records. Source rows, copied test tables, and credentials remain outside Git.
+
+**P3 AI/tool accountability.** I used ChatGPT to extend my saved P2 code and organize the explanation. I ran the scripts in my BigQuery project.
+
+**Outcome.** The Serving measures reconcile with an independent Raw calculation, the full same-input rerun reproduces Serving, the one-value test changes the expected fact and aggregate values, and restoration reproduces the baseline. No correction or SQL change was needed after the recorded PASS results.
